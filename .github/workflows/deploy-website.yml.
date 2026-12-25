@@ -1,0 +1,46 @@
+
+name: Deploy Vellum Website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Vellum-Webseite-ueberarbeitet.zip"
+      - ".github/workflows/deploy-website.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract ZIP
+        run: |
+          mkdir -p _website
+          unzip -q Vellum-Webseite-ueberarbeitet.zip -d _website
+          test -f _website/docs/index.html
+          touch _website/docs/.nojekyll
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _website/docs
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
