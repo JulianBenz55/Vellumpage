@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "docs/**"
+      - "Vellum-Webseite-ueberarbeitet-1.zip"
       - ".github/workflows/deploy-website.yml"
   workflow_dispatch:
 
@@ -24,11 +24,26 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract website archive
+        run: |
+          mkdir -p _website
+          unzip -q "Vellum-Webseite-ueberarbeitet-1.zip" -d _website
+          test -f _website/docs/index.html
+          touch _website/docs/.nojekyll
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
         with:
-          path: docs
+          enablement: true
+
+      - name: Upload website
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _website/docs
+
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
