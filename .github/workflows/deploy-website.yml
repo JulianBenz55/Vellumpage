@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "*.zip"
+      - "**/*.zip"
       - ".github/workflows/deploy-website.yml"
   workflow_dispatch:
 
@@ -27,32 +28,64 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Find and extract the uploaded website ZIP
+      - name: Find the website in any ZIP archive
         shell: bash
         run: |
           set -euo pipefail
 
-          archive="$(find . -maxdepth 1 -type f -iname '*.zip' -print -quit)"
-          if [ -z "$archive" ]; then
-            echo "No website ZIP found in the repository root."
+          mkdir -p _website/candidates _website/site
+          mapfile -d '' archives < <(
+            find . -type f -iname '*.zip' \
+              -not -path './.git/*' \
+              -not -path './_website/*' \
+              -print0 | sort -z
+          )
+
+          if [ "${#archives[@]}" -eq 0 ]; then
+            echo "No ZIP archive found anywhere in the repository."
             exit 1
           fi
 
-          archive="${archive#./}"
-          echo "Using website archive: $archive"
-          mkdir -p _website/unpacked _website/site
-          unzip -q "$archive" -d _website/unpacked
+          echo "Found ${#archives[@]} ZIP archive(s). Searching for the website..."
+          website_roots=()
+          website_archives=()
+          i=0
 
-          index_file="$(find _website/unpacked -type f -name index.html -print -quit)"
-          if [ -z "$index_file" ]; then
-            echo "The ZIP does not contain an index.html file."
-            echo "Archive contents:"
-            find _website/unpacked -maxdepth 4 -type f | sort | head -200
+          for archive in "${archives[@]}"; do
+            i=$((i + 1))
+            candidate="_website/candidates/$i"
+            mkdir -p "$candidate"
+            echo "Checking: $archive"
+
+            if ! unzip -tq "$archive" >/dev/null; then
+              echo "Skipping invalid ZIP: $archive"
+              continue
+            fi
+
+            unzip -q "$archive" -d "$candidate"
+            index_file="$(find "$candidate" -type f -name index.html -print -quit)"
+
+            if [ -n "$index_file" ]; then
+              website_roots+=("$(dirname "$index_file")")
+              website_archives+=("$archive")
+              echo "Website found in: $archive"
+            fi
+          done
+
+          if [ "${#website_roots[@]}" -eq 0 ]; then
+            echo "None of the ZIP archives contains an index.html file."
             exit 1
           fi
 
-          site_root="$(dirname "$index_file")"
-          echo "Website root detected at: $site_root"
+          if [ "${#website_roots[@]}" -gt 1 ]; then
+            echo "More than one ZIP contains a website. Keep only the ZIP you want to publish:"
+            printf ' - %s\\n' "${website_archives[@]}"
+            exit 1
+          fi
+
+          site_root="${website_roots[0]}"
+          echo "Publishing website from: ${website_archives[0]}"
+          echo "Website root: $site_root"
           cp -a "$site_root"/. _website/site/
           touch _website/site/.nojekyll
           test -f _website/site/index.html
