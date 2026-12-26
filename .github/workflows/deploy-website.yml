@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "Vellum-Webseite-ueberarbeitet-1.zip"
+      - "*.zip"
       - ".github/workflows/deploy-website.yml"
   workflow_dispatch:
 
@@ -27,12 +27,36 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract website archive
+      - name: Find and extract the uploaded website ZIP
+        shell: bash
         run: |
-          mkdir -p _website
-          unzip -q "Vellum-Webseite-ueberarbeitet-1.zip" -d _website
-          test -f _website/docs/index.html
-          touch _website/docs/.nojekyll
+          set -euo pipefail
+
+          mapfile -t archives < <(find . -maxdepth 1 -type f -iname '*.zip' -printf '%f\\n' | sort)
+          if [ "${#archives[@]}" -ne 1 ]; then
+            echo "Expected exactly one website ZIP in the repository root, found: ${#archives[@]}"
+            printf '%s\\n' "${archives[@]}"
+            exit 1
+          fi
+
+          archive="${archives[0]}"
+          echo "Using website archive: $archive"
+          mkdir -p _website/unpacked _website/site
+          unzip -q "$archive" -d _website/unpacked
+
+          index_file="$(find _website/unpacked -type f -name index.html -print -quit)"
+          if [ -z "$index_file" ]; then
+            echo "The ZIP does not contain an index.html file."
+            echo "Archive contents:"
+            find _website/unpacked -maxdepth 4 -type f | sort | head -200
+            exit 1
+          fi
+
+          site_root="$(dirname "$index_file")"
+          echo "Website root detected at: $site_root"
+          cp -a "$site_root"/. _website/site/
+          touch _website/site/.nojekyll
+          test -f _website/site/index.html
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
@@ -42,7 +66,7 @@ jobs:
       - name: Upload website
         uses: actions/upload-pages-artifact@v4
         with:
-          path: _website/docs
+          path: _website/site
 
       - name: Deploy
         id: deployment
